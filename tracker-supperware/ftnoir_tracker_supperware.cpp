@@ -1,0 +1,265 @@
+#include "ftnoir_tracker_supperware.h"
+#include "api/plugin-api.hpp"
+#include "compat/math-imports.hpp"
+
+#include <RtMidi.h>
+
+#include <QCoreApplication>
+
+#include <algorithm>
+#include <cstdint>
+#include <vector>
+
+namespace otr_supperware_detail {
+
+struct supperware_listener final : Tracker::Listener
+{
+    supperware_tracker* t = nullptr;
+
+    void trackerOrientation(float yawRadian, float pitchRadian, float rollRadian) override
+    {
+        if (!t)
+            return;
+        QMutexLocker lock(&t->pose_mtx);
+        t->yaw_rad = yawRadian;
+        t->pitch_rad = pitchRadian;
+        t->roll_rad = rollRadian;
+        t->have_pose = true;
+    }
+};
+
+static unsigned find_in_port_index(const QString& name)
+{
+    if (name.isEmpty())
+        return ~0u;
+    try
+    {
+        RtMidiIn probe;
+        const std::string want = name.toStdString();
+        const unsigned n = probe.getPortCount();
+        for (unsigned i = 0; i < n; ++i)
+        {
+            if (probe.getPortName(i) == want)
+                return i;
+        }
+    }
+    catch (RtMidiError&)
+    {}
+    return ~0u;
+}
+
+static unsigned find_out_port_index(const QString& name)
+{
+    if (name.isEmpty())
+        return ~0u;
+    try
+    {
+        RtMidiOut probe;
+        const std::string want = name.toStdString();
+        const unsigned n = probe.getPortCount();
+        for (unsigned i = 0; i < n; ++i)
+        {
+            if (probe.getPortName(i) == want)
+                return i;
+        }
+    }
+    catch (RtMidiError&)
+    {}
+    return ~0u;
+}
+
+} // namespace otr_supperware_detail
+
+void supperware_tracker::midi_in_cb(double, std::vector<unsigned char>* msg, void* user_data)
+{
+    auto* self = static_cast<supperware_tracker*>(user_data);
+    if (!self || !msg || msg->size() < 4)
+        return;
+    if (msg->front() != 0xF0)
+        return;
+    if (msg->back() != 0xF7)
+        return;
+
+    std::vector<uint8_t> inner;
+    inner.resize(msg->size() > 2 ? msg->size() - 2 : 0);
+    for (size_t i = 1; i + 1 < msg->size(); ++i)
+        inner[i - 1] = msg->at(static_cast<int>(i));
+
+    if (!inner.empty())
+        self->tracker_proto.processSysex(inner.data(), inner.size());
+}
+
+supperware_tracker::supperware_tracker() :
+    listener(std::make_unique<otr_supperware_detail::supperware_listener>())
+{
+    listener->t = this;
+    tracker_proto.setListener(listener.get());
+}
+
+supperware_tracker::~supperware_tracker()
+{
+    close_midi();
+}
+
+void supperware_tracker::close_midi()
+{
+    if (midi_out && midi_out->isPortOpen())
+    {
+        uint8_t buf[32]{};
+        const size_t n = tracker_proto.turnOffMessage(buf);
+        try
+        {
+            midi_out->sendMessage(buf, n);
+        }
+        catch (RtMidiError&)
+        {}
+        midi_out->closePort();
+    }
+    if (midi_in && midi_in->isPortOpen())
+    {
+        try
+        {
+            midi_in->cancelCallback();
+        }
+        catch (RtMidiError&)
+        {}
+        midi_in->closePort();
+    }
+    midi_out.reset();
+    midi_in.reset();
+}
+
+bool supperware_tracker::send_sysex_buffer(const uint8_t* buf, const size_t len)
+{
+    if (!midi_out || !midi_out->isPortOpen())
+        return false;
+    try
+    {
+        midi_out->sendMessage(buf, len);
+    }
+    catch (RtMidiError&)
+    {
+        return false;
+    }
+    return true;
+}
+
+module_status supperware_tracker::start_tracker(QFrame*)
+{
+    close_midi();
+
+    const unsigned in_idx = otr_supperware_detail::find_in_port_index(s.midi_in_port_name());
+    if (in_idx == ~0u)
+        return error(QCoreApplication::translate("supperware_tracker",
+                                                 "Select a MIDI input port for the Supperware Head Tracker in the "
+                                                 "tracker settings."));
+
+    unsigned out_idx = otr_supperware_detail::find_out_port_index(s.midi_in_port_name());
+    if (out_idx == ~0u)
+        out_idx = in_idx;
+
+    try
+    {
+        midi_in = std::make_unique<RtMidiIn>();
+        midi_out = std::make_unique<RtMidiOut>();
+    }
+    catch (RtMidiError& e)
+    {
+        return error(QString::fromUtf8(e.what()));
+    }
+
+    midi_in->ignoreTypes(false, true, true);
+
+    try
+    {
+        if (out_idx >= midi_out->getPortCount())
+        {
+            close_midi();
+            return error(QCoreApplication::translate("supperware_tracker",
+                                                     "MIDI output port index is invalid. Try refreshing the device "
+                                                     "list."));
+        }
+
+        midi_out->openPort(out_idx);
+        midi_in->setCallback(&supperware_tracker::midi_in_cb, this);
+        midi_in->openPort(in_idx);
+    }
+    catch (RtMidiError& e)
+    {
+        close_midi();
+        return error(QString::fromUtf8(e.what()));
+    }
+
+    uint8_t buf[32]{};
+
+    size_t n = tracker_proto.readbackMessage(buf);
+    if (!send_sysex_buffer(buf, n))
+    {
+        close_midi();
+        return error(QCoreApplication::translate("supperware_tracker",
+                                                 "Could not send MIDI readback to the head tracker."));
+    }
+
+    n = tracker_proto.turnOnMessage(buf, Tracker::AngleMode::YPR, s.use_100hz());
+    if (!send_sysex_buffer(buf, n))
+    {
+        close_midi();
+        return error(
+            QCoreApplication::translate("supperware_tracker", "Could not send MIDI start command to the head tracker."));
+    }
+
+    return status_ok();
+}
+
+void supperware_tracker::data(double* data)
+{
+    float yr = 0.f;
+    float pr = 0.f;
+    float rr = 0.f;
+    bool have = false;
+    {
+        QMutexLocker lock(&pose_mtx);
+        yr = yaw_rad;
+        pr = pitch_rad;
+        rr = roll_rad;
+        have = have_pose;
+    }
+
+    constexpr double rad_to_deg = 180.0 / 3.1415926535897932384626433832795;
+
+    double yaw_deg = have ? static_cast<double>(yr) * rad_to_deg : 0.;
+    double pitch_deg = have ? static_cast<double>(pr) * rad_to_deg : 0.;
+    double roll_deg = have ? static_cast<double>(rr) * rad_to_deg : 0.;
+
+    yaw_deg = std::clamp(yaw_deg, -180., 180.);
+    pitch_deg = std::clamp(pitch_deg, -180., 180.);
+    roll_deg = std::clamp(roll_deg, -180., 180.);
+
+    const struct
+    {
+        double& place;
+        double input;
+        bool enable;
+        bool sign;
+    }
+        spec[] = {
+            { data[TX], 0., bool(s.EnableX), bool(s.InvertX) },
+            { data[TY], 0., bool(s.EnableY), bool(s.InvertY) },
+            { data[TZ], 0., bool(s.EnableZ), bool(s.InvertZ) },
+            { data[Yaw], yaw_deg, bool(s.EnableYaw), bool(s.InvertYaw) },
+            { data[Pitch], pitch_deg, bool(s.EnablePitch), bool(s.InvertPitch) },
+            { data[Roll], roll_deg, bool(s.EnableRoll), bool(s.InvertRoll) },
+        };
+
+    for (auto& k : spec)
+        k.place = (k.sign ? -1. : 1.) * (k.enable ? k.input : 0.);
+}
+
+bool supperware_tracker::center()
+{
+    uint8_t buf[16]{};
+    const size_t n = tracker_proto.zeroMessage(buf);
+    return send_sysex_buffer(buf, n);
+}
+
+OPENTRACK_DECLARE_TRACKER(supperware_tracker, dialog_supperware, supperware_metadata)

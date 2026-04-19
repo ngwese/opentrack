@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>UICSupperwareControls</class>
+ <widget class="QWidget" name="UICSupperwareControls">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>360</width>
+    <height>420</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Supperware Head Tracker 1</string>
+  </property>
+  <layout class="QVBoxLayout" name="verticalLayout">
+   <item>
+    <widget class="QLabel" name="label_windows_note">
+     <property name="text">
+      <string>Windows allows only one program to use a USB-MIDI device at a time. Close other apps (including Bridgehead) using this tracker before starting OpenTrack.</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="group_midi">
+     <property name="title">
+      <string>MIDI port</string>
+     </property>
+     <layout class="QGridLayout" name="grid_midi">
+      <item row="0" column="0">
+       <widget class="QLabel" name="label_port">
+        <property name="text">
+         <string>Input (device)</string>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QComboBox" name="comboMidiIn">
+        <property name="editable">
+         <bool>false</bool>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="0" colspan="2">
+       <widget class="QPushButton" name="btnRefreshPorts">
+        <property name="text">
+         <string>Refresh port list</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="group_rate">
+     <property name="title">
+      <string>Data rate</string>
+     </property>
+     <layout class="QHBoxLayout" name="horizontalLayout_rate">
+      <item>
+       <widget class="QCheckBox" name="check100Hz">
+        <property name="text">
+         <string>100 Hz (unchecked: 50 Hz)</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="group_axes">
+     <property name="title">
+      <string>Axes</string>
+     </property>
+     <layout class="QGridLayout" name="grid_axes">
+      <item row="0" column="0">
+       <widget class="QLabel" name="h_yaw">
+        <property name="text">
+         <string>Yaw</string>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QCheckBox" name="enableYaw"/>
+      </item>
+      <item row="0" column="2">
+       <widget class="QCheckBox" name="invertYaw">
+        <property name="text">
+         <string>Invert</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="0">
+       <widget class="QLabel" name="h_pitch">
+        <property name="text">
+         <string>Pitch</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QCheckBox" name="enablePitch"/>
+      </item>
+      <item row="1" column="2">
+       <widget class="QCheckBox" name="invertPitch">
+        <property name="text">
+         <string>Invert</string>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="0">
+       <widget class="QLabel" name="h_roll">
+        <property name="text">
+         <string>Roll</string>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="1">
+       <widget class="QCheckBox" name="enableRoll"/>
+      </item>
+      <item row="2" column="2">
+       <widget class="QCheckBox" name="invertRoll">
+        <property name="text">
+         <string>Invert</string>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="0">
+       <widget class="QLabel" name="h_x">
+        <property name="text">
+         <string>X</string>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="1">
+       <widget class="QCheckBox" name="enableX"/>
+      </item>
+      <item row="3" column="2">
+       <widget class="QCheckBox" name="invertX">
+        <property name="text">
+         <string>Invert</string>
+        </property>
+       </widget>
+      </item>
+      <item row="4" column="0">
+       <widget class="QLabel" name="h_y">
+        <property name="text">
+         <string>Y</string>
+        </property>
+       </widget>
+      </item>
+      <item row="4" column="1">
+       <widget class="QCheckBox" name="enableY"/>
+      </item>
+      <item row="4" column="2">
+       <widget class="QCheckBox" name="invertY">
+        <property name="text">
+         <string>Invert</string>
+        </property>
+       </widget>
+      </item>
+      <item row="5" column="0">
+       <widget class="QLabel" name="h_z">
+        <property name="text">
+         <string>Z</string>
+        </property>
+       </widget>
+      </item>
+      <item row="5" column="1">
+       <widget class="QCheckBox" name="enableZ"/>
+      </item>
+      <item row="5" column="2">
+       <widget class="QCheckBox" name="invertZ">
+        <property name="text">
+         <string>Invert</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QDialogButtonBox" name="buttonBox">
+     <property name="standardButtons">
+      <set>QDialogButtonBox::Cancel|QDialogButtonBox::Ok</set>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

@@ -88,14 +88,16 @@ public:
 
     /** Format a System Exclusive message to turn on the head tracker,
         and returns the size in bytes. If use100Hz is false, the
-        head tracker will respond at 50Hz. */
+        head tracker will respond at 50Hz.
+        Parameter 0 uses bit 6 RESET + rate + SENSORS_ON per Head Tracker protocol (e.g. 0x48 /
+        0x68 in "Instant gratification" examples, Jan 2026 PDF). */
     size_t turnOnMessage(uint8_t* buffer, AngleMode angleMode, bool use100Hz) const
     {
         constexpr int MessageLength = 12;
         supperwareSysex(buffer, MessageLength);
         buffer[4] = 0x00; // Message 0 : Configure sensors and processing pipeline
         buffer[5] = 0x00; // - Parameter 0 : Sensor setup
-        buffer[6] = (use100Hz) ? 0x28 : 0x08;
+        buffer[6] = (use100Hz) ? 0x68 : 0x48;
         buffer[7] = 0x01; // - Parameter 1 : Data output and formatting
         switch (angleMode)
         {

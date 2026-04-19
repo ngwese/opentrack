@@ -5,10 +5,34 @@
 #include <RtMidi.h>
 
 #include <QCoreApplication>
+#include <QDebug>
+#include <QString>
+#include <QThread>
 
 #include <algorithm>
 #include <cstdint>
 #include <vector>
+
+namespace {
+
+QString hex_bytes(const uint8_t* p, size_t len)
+{
+    QString r;
+    for (size_t i = 0; i < len; ++i)
+    {
+        if (i)
+            r += QLatin1Char(' ');
+        r += QString::asprintf("%02X", static_cast<unsigned>(p[i]));
+    }
+    return r;
+}
+
+QString hex_bytes(const std::vector<unsigned char>& v)
+{
+    return hex_bytes(reinterpret_cast<const uint8_t*>(v.data()), v.size());
+}
+
+} // namespace
 
 namespace otr_supperware_detail {
 
@@ -73,17 +97,31 @@ static unsigned find_out_port_index(const QString& name)
 void supperware_tracker::midi_in_cb(double, std::vector<unsigned char>* msg, void* user_data)
 {
     auto* self = static_cast<supperware_tracker*>(user_data);
-    if (!self || !msg || msg->size() < 4)
+    if (!self || !msg)
+        return;
+
+    qDebug() << "[supperware-midi] IN raw MIDI bytes (" << msg->size() << "):" << hex_bytes(*msg);
+
+    if (msg->size() < 4)
         return;
     if (msg->front() != 0xF0)
+    {
+        qDebug() << "[supperware-midi] IN skipped (not SysEx, status" << QString::asprintf("0x%02X", msg->front()) << ")";
         return;
+    }
     if (msg->back() != 0xF7)
+    {
+        qDebug() << "[supperware-midi] IN SysEx missing trailing 0xF7 (last byte"
+                 << QString::asprintf("0x%02X", msg->back()) << ")";
         return;
+    }
 
     std::vector<uint8_t> inner;
     inner.resize(msg->size() > 2 ? msg->size() - 2 : 0);
     for (size_t i = 1; i + 1 < msg->size(); ++i)
         inner[i - 1] = msg->at(static_cast<int>(i));
+
+    qDebug() << "[supperware-midi] IN SysEx payload (F0/F7 stripped, length" << inner.size() << "):" << hex_bytes(inner.data(), inner.size());
 
     if (!inner.empty())
         self->tracker_proto.processSysex(inner.data(), inner.size());
@@ -107,6 +145,7 @@ void supperware_tracker::close_midi()
     {
         uint8_t buf[32]{};
         const size_t n = tracker_proto.turnOffMessage(buf);
+        qDebug() << "[supperware-midi] OUT SysEx (turn off):" << hex_bytes(buf, n);
         try
         {
             midi_out->sendMessage(buf, n);
@@ -133,12 +172,14 @@ bool supperware_tracker::send_sysex_buffer(const uint8_t* buf, const size_t len)
 {
     if (!midi_out || !midi_out->isPortOpen())
         return false;
+    qDebug() << "[supperware-midi] OUT SysEx:" << hex_bytes(buf, len);
     try
     {
         midi_out->sendMessage(buf, len);
     }
-    catch (RtMidiError&)
+    catch (RtMidiError& e)
     {
+        qDebug() << "[supperware-midi] OUT send failed:" << e.what();
         return false;
     }
     return true;
@@ -180,9 +221,10 @@ module_status supperware_tracker::start_tracker(QFrame*)
                                                      "list."));
         }
 
-        midi_out->openPort(out_idx);
+        // Open input first so the receive path is ready before we configure the device.
         midi_in->setCallback(&supperware_tracker::midi_in_cb, this);
         midi_in->openPort(in_idx);
+        midi_out->openPort(out_idx);
     }
     catch (RtMidiError& e)
     {
@@ -190,9 +232,24 @@ module_status supperware_tracker::start_tracker(QFrame*)
         return error(QString::fromUtf8(e.what()));
     }
 
+    // Protocol PDF (2026): wait ~1 ms between System Exclusive frames so the device can process.
+    constexpr int k_sysex_gap_ms = 2;
+
     uint8_t buf[32]{};
 
-    size_t n = tracker_proto.readbackMessage(buf);
+    // "Instant gratification" / enable streaming — must run before optional readback; uses RESET
+    // in parameter 0 per PDF examples (0x48 @ 50 Hz, 0x68 @ 100 Hz).
+    size_t n = tracker_proto.turnOnMessage(buf, Tracker::AngleMode::YPR, s.use_100hz());
+    if (!send_sysex_buffer(buf, n))
+    {
+        close_midi();
+        return error(
+            QCoreApplication::translate("supperware_tracker", "Could not send MIDI start command to the head tracker."));
+    }
+
+    QThread::msleep(k_sysex_gap_ms);
+
+    n = tracker_proto.readbackMessage(buf);
     if (!send_sysex_buffer(buf, n))
     {
         close_midi();
@@ -200,13 +257,7 @@ module_status supperware_tracker::start_tracker(QFrame*)
                                                  "Could not send MIDI readback to the head tracker."));
     }
 
-    n = tracker_proto.turnOnMessage(buf, Tracker::AngleMode::YPR, s.use_100hz());
-    if (!send_sysex_buffer(buf, n))
-    {
-        close_midi();
-        return error(
-            QCoreApplication::translate("supperware_tracker", "Could not send MIDI start command to the head tracker."));
-    }
+    QThread::msleep(k_sysex_gap_ms);
 
     return status_ok();
 }

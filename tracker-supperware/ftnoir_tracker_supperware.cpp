@@ -10,10 +10,34 @@
 #include <QThread>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
 namespace {
+
+/** Same quaternion→Tait–Bryan convention as compat/dquat.hpp::Quat::to_euler (radians). */
+void quat_wxyz_to_ypr_rad(float w, float x, float y, float z, float& yaw, float& pitch, float& roll)
+{
+    constexpr float eps = 1e-6f;
+    const float len = std::sqrt(w * w + x * x + y * y + z * z);
+    const float inv = (len >= eps) ? (1.f / len) : 1.f;
+    w *= inv;
+    x *= inv;
+    y *= inv;
+    z *= inv;
+
+    const float xx = x * x, xy = x * y, xz = x * z, xw = x * w;
+    const float yy = y * y, yz = y * z, yw = y * w;
+    const float zz = z * z, zw = z * w;
+
+    float s = -2.f * (yz - xw);
+    s = std::max(-1.f, std::min(1.f, s));
+
+    pitch = std::asin(s);
+    yaw = std::atan2(2.f * (xz + yw), 1.f - 2.f * (xx + yy));
+    roll = std::atan2(2.f * (xy + zw), 1.f - 2.f * (xx + zz));
+}
 
 QString hex_bytes(const uint8_t* p, size_t len)
 {
@@ -42,6 +66,8 @@ struct supperware_listener final : Tracker::Listener
 
     void trackerOrientation(float yawRadian, float pitchRadian, float rollRadian) override
     {
+        qDebug() << "[supperware-listener] trackerOrientation (rad) yaw pitch roll:" << yawRadian << pitchRadian
+                 << rollRadian;
         if (!t)
             return;
         QMutexLocker lock(&t->pose_mtx);
@@ -50,6 +76,48 @@ struct supperware_listener final : Tracker::Listener
         t->roll_rad = rollRadian;
         t->have_pose = true;
     }
+
+    void trackerOrientationQ(float qw, float qx, float qy, float qz) override
+    {
+        qDebug() << "[supperware-listener] trackerOrientationQ qw qx qy qz:" << qw << qx << qy << qz;
+        if (!t)
+            return;
+        float yaw = 0.f, pitch = 0.f, roll = 0.f;
+        quat_wxyz_to_ypr_rad(qw, qx, qy, qz, yaw, pitch, roll);
+        // Supperware’s quaternion frame does not match OpenTrack’s yaw/pitch/roll axes: left/right head
+        // motion was driving roll (view-axis) instead of yaw; swap yaw ↔ roll to align with device motion.
+        std::swap(yaw, roll);
+        QMutexLocker lock(&t->pose_mtx);
+        t->yaw_rad = yaw;
+        t->pitch_rad = pitch;
+        t->roll_rad = roll;
+        t->have_pose = true;
+    }
+
+    void trackerOrientationM(float* matrix) override
+    {
+        if (matrix)
+            qDebug() << "[supperware-listener] trackerOrientationM (row-major 3x3):" << matrix[0] << matrix[1]
+                     << matrix[2] << matrix[3] << matrix[4] << matrix[5] << matrix[6] << matrix[7] << matrix[8];
+        else
+            qDebug() << "[supperware-listener] trackerOrientationM (null matrix pointer)";
+    }
+
+    void trackerCompassStateChanged(Tracker::CompassState compassState) override
+    {
+        qDebug() << "[supperware-listener] trackerCompassStateChanged:" << static_cast<int>(compassState);
+    }
+
+    void trackerConnectionChanged(const Tracker::State& state) override
+    {
+        qDebug() << "[supperware-listener] trackerConnectionChanged rightEarChirality:" << state.rightEarChirality
+                 << "compassOn:" << state.compassOn << "compassSlowCorrection:" << state.compassSlowCorrection
+                 << "gestureShakeToZero:" << state.gestureShakeToZero << "pullSpeed:" << state.pullSpeed
+                 << "travelMode:" << static_cast<int>(state.travelMode)
+                 << "compassState:" << static_cast<int>(state.compassState);
+    }
+
+    void trackerGyroCalibrated() override { qDebug() << "[supperware-listener] trackerGyroCalibrated"; }
 };
 
 static unsigned find_in_port_index(const QString& name)
@@ -123,8 +191,13 @@ void supperware_tracker::midi_in_cb(double, std::vector<unsigned char>* msg, voi
 
     qDebug() << "[supperware-midi] IN SysEx payload (F0/F7 stripped, length" << inner.size() << "):" << hex_bytes(inner.data(), inner.size());
 
-    if (!inner.empty())
-        self->tracker_proto.processSysex(inner.data(), inner.size());
+    if (inner.empty())
+        return;
+
+    const bool handled = self->tracker_proto.processSysex(inner.data(), inner.size());
+    if (!handled)
+        qDebug() << "[supperware-midi] IN SysEx not handled by Tracker::processSysex (inner len" << inner.size()
+                 << "):" << hex_bytes(inner.data(), inner.size());
 }
 
 supperware_tracker::supperware_tracker() :
@@ -239,7 +312,8 @@ module_status supperware_tracker::start_tracker(QFrame*)
 
     // "Instant gratification" / enable streaming — must run before optional readback; uses RESET
     // in parameter 0 per PDF examples (0x48 @ 50 Hz, 0x68 @ 100 Hz).
-    size_t n = tracker_proto.turnOnMessage(buf, Tracker::AngleMode::YPR, s.use_100hz());
+    const bool use_100hz = s.output_rate_index() == 1;
+    size_t n = tracker_proto.turnOnMessage(buf, Tracker::AngleMode::YPR, use_100hz);
     if (!send_sysex_buffer(buf, n))
     {
         close_midi();
@@ -275,6 +349,8 @@ void supperware_tracker::data(double* data)
         rr = roll_rad;
         have = have_pose;
     }
+
+    qDebug() << "[supperware-data] yr pr rr (rad):" << yr << pr << rr << "have_pose:" << have;
 
     constexpr double rad_to_deg = 180.0 / 3.1415926535897932384626433832795;
 

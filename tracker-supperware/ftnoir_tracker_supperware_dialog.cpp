@@ -15,8 +15,12 @@ dialog_supperware::dialog_supperware()
 
     refresh_ports();
 
+    ui.comboOutputRate->clear();
+    ui.comboOutputRate->addItem(tr("50 Hz"));
+    ui.comboOutputRate->addItem(tr("100 Hz"));
+
     tie_setting(s.midi_in_port_name, ui.comboMidiIn);
-    tie_setting(s.use_100hz, ui.check100Hz);
+    tie_setting(s.output_rate_index, ui.comboOutputRate);
 
     tie_setting(s.EnableYaw, ui.enableYaw);
     tie_setting(s.EnablePitch, ui.enablePitch);

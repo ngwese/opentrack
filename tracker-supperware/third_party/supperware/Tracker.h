@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 
 class Tracker
@@ -249,7 +250,10 @@ public:
         routine. */
     bool processSysex(const uint8_t* buffer, size_t numBytes)
     {
-        if (sysexMatch(buffer, numBytes, 11, 0x40, 0x00))
+        // Match Supperware reference `sysexMatch`: identify pose/readback by bytes at [3] and [4] only
+        // (do not require 00 21 42 at [0..2] — some stacks/drivers differ; reference code never checked).
+        // Use minimum lengths (>=) not exact counts: newer firmware may append trailing bytes.
+        if (numBytes >= 11 && buffer[3] == 0x40 && buffer[4] == 0x00)
         {
             float yawRadian = bytes211ToFloat(buffer + 5);
             float pitchRadian = bytes211ToFloat(buffer + 7);
@@ -257,7 +261,7 @@ public:
             if (l) l->trackerOrientation(yawRadian, pitchRadian, rollRadian);
             return true;
         }
-        if (sysexMatch(buffer, numBytes, 13, 0x40, 0x01))
+        if (numBytes >= 13 && buffer[3] == 0x40 && buffer[4] == 0x01)
         {
             float qw = bytes211ToFloat(buffer + 5);
             float qx = bytes211ToFloat(buffer + 7);
@@ -266,7 +270,7 @@ public:
             if (l) l->trackerOrientationQ(qw, qx, qy, qz);
             return true;
         }
-        if (sysexMatch(buffer, numBytes, 23, 0x40, 0x02))
+        if (numBytes >= 23 && buffer[3] == 0x40 && buffer[4] == 0x02)
         {
             float matrix[9];
             for (uint8_t i = 0; i < 9; ++i)
@@ -277,15 +281,26 @@ public:
             if (l) l->trackerOrientationM(matrix);
             return true;
         }
-        if ((buffer[3] == 0x42) && (numBytes >= 6) && !(numBytes & 1))
+        // Readback: same rule as reference — [3] == 0x42, even length, at least 6 bytes.
+        if (numBytes >= 6 && !(numBytes & 1) && buffer[3] == 0x42)
         {
-            // readback; even number of bytes; at least 6.
             for (uint8_t i = 4; i < numBytes; i += 2)
             {
                 processReadback(buffer[i], buffer[i+1]);
             }
             return true;
         }
+        std::fprintf(stderr, "[supperware-tracker] processSysex: no handler matched (len=%zu", numBytes);
+        if (numBytes > 0 && buffer != nullptr)
+        {
+            std::fprintf(stderr, ", bytes:");
+            const size_t nprint = numBytes < 64u ? numBytes : 64u;
+            for (size_t i = 0; i < nprint; ++i)
+                std::fprintf(stderr, " %02X", buffer[i]);
+            if (numBytes > nprint)
+                std::fprintf(stderr, " ...");
+        }
+        std::fprintf(stderr, ")\n");
         return false;
     }
 
@@ -348,16 +363,6 @@ private:
 
     // ------------------------------------------------------------------------
 
-    static bool sysexMatch(const uint8_t* buffer, size_t numBytes,
-        size_t numBytesToMatch, uint8_t messageNumber, uint8_t parameterNumber) noexcept
-    {
-        if (numBytes != numBytesToMatch) return false;
-        if (buffer[3] != messageNumber) return false;
-        return (buffer[4] == parameterNumber);
-    }
-
-    // ------------------------------------------------------------------------
-
     void processReadback(const uint8_t parameter, const uint8_t value)
     {
         if (parameter == 0x03)
@@ -407,6 +412,12 @@ private:
             // this message will be received last if they're all requested,
             // so send an update now.
             if (l) l->trackerConnectionChanged(state);
+        }
+        else
+        {
+            std::fprintf(stderr,
+                "[supperware-tracker] processReadback: no handler matched (parameter 0x%02X, value 0x%02X)\n",
+                static_cast<unsigned>(parameter), static_cast<unsigned>(value));
         }
     }
 };

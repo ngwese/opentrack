@@ -61,9 +61,16 @@
      </property>
      <layout class="QHBoxLayout" name="horizontalLayout_rate">
       <item>
-       <widget class="QCheckBox" name="check100Hz">
+       <widget class="QLabel" name="label_rate">
         <property name="text">
-         <string>100 Hz (unchecked: 50 Hz)</string>
+         <string>Output rate</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QComboBox" name="comboOutputRate">
+        <property name="editable">
+         <bool>false</bool>
         </property>
        </widget>
       </item>

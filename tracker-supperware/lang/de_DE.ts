@@ -28,7 +28,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>100 Hz (unchecked: 50 Hz)</source>
+        <source>Output rate</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -61,6 +61,17 @@
     </message>
     <message>
         <source>Z</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>dialog_supperware</name>
+    <message>
+        <source>50 Hz</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>100 Hz</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

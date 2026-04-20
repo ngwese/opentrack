@@ -7,7 +7,6 @@
 #pragma once
 
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 
 class Tracker
@@ -290,17 +289,17 @@ public:
             }
             return true;
         }
-        std::fprintf(stderr, "[supperware-tracker] processSysex: no handler matched (len=%zu", numBytes);
-        if (numBytes > 0 && buffer != nullptr)
-        {
-            std::fprintf(stderr, ", bytes:");
-            const size_t nprint = numBytes < 64u ? numBytes : 64u;
-            for (size_t i = 0; i < nprint; ++i)
-                std::fprintf(stderr, " %02X", buffer[i]);
-            if (numBytes > nprint)
-                std::fprintf(stderr, " ...");
-        }
-        std::fprintf(stderr, ")\n");
+        // std::fprintf(stderr, "[supperware-tracker] processSysex: no handler matched (len=%zu", numBytes);
+        // if (numBytes > 0 && buffer != nullptr)
+        // {
+        //     std::fprintf(stderr, ", bytes:");
+        //     const size_t nprint = numBytes < 64u ? numBytes : 64u;
+        //     for (size_t i = 0; i < nprint; ++i)
+        //         std::fprintf(stderr, " %02X", buffer[i]);
+        //     if (numBytes > nprint)
+        //         std::fprintf(stderr, " ...");
+        // }
+        // std::fprintf(stderr, ")\n");
         return false;
     }
 
@@ -412,12 +411,6 @@ private:
             // this message will be received last if they're all requested,
             // so send an update now.
             if (l) l->trackerConnectionChanged(state);
-        }
-        else
-        {
-            std::fprintf(stderr,
-                "[supperware-tracker] processReadback: no handler matched (parameter 0x%02X, value 0x%02X)\n",
-                static_cast<unsigned>(parameter), static_cast<unsigned>(value));
         }
     }
 };

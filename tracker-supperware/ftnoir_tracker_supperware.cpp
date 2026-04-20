@@ -5,7 +5,6 @@
 #include <RtMidi.h>
 
 #include <QCoreApplication>
-#include <QDebug>
 #include <QString>
 #include <QThread>
 
@@ -39,22 +38,23 @@ void quat_wxyz_to_ypr_rad(float w, float x, float y, float z, float& yaw, float&
     roll = std::atan2(2.f * (xy + zw), 1.f - 2.f * (xx + zz));
 }
 
-QString hex_bytes(const uint8_t* p, size_t len)
-{
-    QString r;
-    for (size_t i = 0; i < len; ++i)
-    {
-        if (i)
-            r += QLatin1Char(' ');
-        r += QString::asprintf("%02X", static_cast<unsigned>(p[i]));
-    }
-    return r;
-}
-
-QString hex_bytes(const std::vector<unsigned char>& v)
-{
-    return hex_bytes(reinterpret_cast<const uint8_t*>(v.data()), v.size());
-}
+// Debug helpers (used with qDebug when MIDI logging is enabled):
+// QString hex_bytes(const uint8_t* p, size_t len)
+// {
+//     QString r;
+//     for (size_t i = 0; i < len; ++i)
+//     {
+//         if (i)
+//             r += QLatin1Char(' ');
+//         r += QString::asprintf("%02X", static_cast<unsigned>(p[i]));
+//     }
+//     return r;
+// }
+//
+// QString hex_bytes(const std::vector<unsigned char>& v)
+// {
+//     return hex_bytes(reinterpret_cast<const uint8_t*>(v.data()), v.size());
+// }
 
 } // namespace
 
@@ -66,8 +66,8 @@ struct supperware_listener final : Tracker::Listener
 
     void trackerOrientation(float yawRadian, float pitchRadian, float rollRadian) override
     {
-        qDebug() << "[supperware-listener] trackerOrientation (rad) yaw pitch roll:" << yawRadian << pitchRadian
-                 << rollRadian;
+        // qDebug() << "[supperware-listener] trackerOrientation (rad) yaw pitch roll:" << yawRadian << pitchRadian
+        //          << rollRadian;
         if (!t)
             return;
         QMutexLocker lock(&t->pose_mtx);
@@ -79,7 +79,7 @@ struct supperware_listener final : Tracker::Listener
 
     void trackerOrientationQ(float qw, float qx, float qy, float qz) override
     {
-        qDebug() << "[supperware-listener] trackerOrientationQ qw qx qy qz:" << qw << qx << qy << qz;
+        // qDebug() << "[supperware-listener] trackerOrientationQ qw qx qy qz:" << qw << qx << qy << qz;
         if (!t)
             return;
         float yaw = 0.f, pitch = 0.f, roll = 0.f;
@@ -94,30 +94,13 @@ struct supperware_listener final : Tracker::Listener
         t->have_pose = true;
     }
 
-    void trackerOrientationM(float* matrix) override
-    {
-        if (matrix)
-            qDebug() << "[supperware-listener] trackerOrientationM (row-major 3x3):" << matrix[0] << matrix[1]
-                     << matrix[2] << matrix[3] << matrix[4] << matrix[5] << matrix[6] << matrix[7] << matrix[8];
-        else
-            qDebug() << "[supperware-listener] trackerOrientationM (null matrix pointer)";
-    }
+    void trackerOrientationM(float* /*matrix*/) override {}
 
-    void trackerCompassStateChanged(Tracker::CompassState compassState) override
-    {
-        qDebug() << "[supperware-listener] trackerCompassStateChanged:" << static_cast<int>(compassState);
-    }
+    void trackerCompassStateChanged(Tracker::CompassState /*compassState*/) override {}
 
-    void trackerConnectionChanged(const Tracker::State& state) override
-    {
-        qDebug() << "[supperware-listener] trackerConnectionChanged rightEarChirality:" << state.rightEarChirality
-                 << "compassOn:" << state.compassOn << "compassSlowCorrection:" << state.compassSlowCorrection
-                 << "gestureShakeToZero:" << state.gestureShakeToZero << "pullSpeed:" << state.pullSpeed
-                 << "travelMode:" << static_cast<int>(state.travelMode)
-                 << "compassState:" << static_cast<int>(state.compassState);
-    }
+    void trackerConnectionChanged(const Tracker::State& /*state*/) override {}
 
-    void trackerGyroCalibrated() override { qDebug() << "[supperware-listener] trackerGyroCalibrated"; }
+    void trackerGyroCalibrated() override {}
 };
 
 static unsigned find_in_port_index(const QString& name)
@@ -168,19 +151,20 @@ void supperware_tracker::midi_in_cb(double, std::vector<unsigned char>* msg, voi
     if (!self || !msg)
         return;
 
-    qDebug() << "[supperware-midi] IN raw MIDI bytes (" << msg->size() << "):" << hex_bytes(*msg);
+    // qDebug() << "[supperware-midi] IN raw MIDI bytes (" << msg->size() << "):" << hex_bytes(*msg);
 
     if (msg->size() < 4)
         return;
     if (msg->front() != 0xF0)
     {
-        qDebug() << "[supperware-midi] IN skipped (not SysEx, status" << QString::asprintf("0x%02X", msg->front()) << ")";
+        // qDebug() << "[supperware-midi] IN skipped (not SysEx, status" << QString::asprintf("0x%02X", msg->front())
+        //          << ")";
         return;
     }
     if (msg->back() != 0xF7)
     {
-        qDebug() << "[supperware-midi] IN SysEx missing trailing 0xF7 (last byte"
-                 << QString::asprintf("0x%02X", msg->back()) << ")";
+        // qDebug() << "[supperware-midi] IN SysEx missing trailing 0xF7 (last byte"
+        //          << QString::asprintf("0x%02X", msg->back()) << ")";
         return;
     }
 
@@ -189,15 +173,13 @@ void supperware_tracker::midi_in_cb(double, std::vector<unsigned char>* msg, voi
     for (size_t i = 1; i + 1 < msg->size(); ++i)
         inner[i - 1] = msg->at(static_cast<int>(i));
 
-    qDebug() << "[supperware-midi] IN SysEx payload (F0/F7 stripped, length" << inner.size() << "):" << hex_bytes(inner.data(), inner.size());
+    // qDebug() << "[supperware-midi] IN SysEx payload (F0/F7 stripped, length" << inner.size() << "):"
+    //          << hex_bytes(inner.data(), inner.size());
 
     if (inner.empty())
         return;
 
-    const bool handled = self->tracker_proto.processSysex(inner.data(), inner.size());
-    if (!handled)
-        qDebug() << "[supperware-midi] IN SysEx not handled by Tracker::processSysex (inner len" << inner.size()
-                 << "):" << hex_bytes(inner.data(), inner.size());
+    self->tracker_proto.processSysex(inner.data(), inner.size());
 }
 
 supperware_tracker::supperware_tracker() :
@@ -218,7 +200,7 @@ void supperware_tracker::close_midi()
     {
         uint8_t buf[32]{};
         const size_t n = tracker_proto.turnOffMessage(buf);
-        qDebug() << "[supperware-midi] OUT SysEx (turn off):" << hex_bytes(buf, n);
+        // qDebug() << "[supperware-midi] OUT SysEx (turn off):" << hex_bytes(buf, n);
         try
         {
             midi_out->sendMessage(buf, n);
@@ -245,14 +227,15 @@ bool supperware_tracker::send_sysex_buffer(const uint8_t* buf, const size_t len)
 {
     if (!midi_out || !midi_out->isPortOpen())
         return false;
-    qDebug() << "[supperware-midi] OUT SysEx:" << hex_bytes(buf, len);
+    // qDebug() << "[supperware-midi] OUT SysEx:" << hex_bytes(buf, len);
     try
     {
         midi_out->sendMessage(buf, len);
     }
     catch (RtMidiError& e)
     {
-        qDebug() << "[supperware-midi] OUT send failed:" << e.what();
+        // qDebug() << "[supperware-midi] OUT send failed:" << e.what();
+        (void)e;
         return false;
     }
     return true;
@@ -350,13 +333,14 @@ void supperware_tracker::data(double* data)
         have = have_pose;
     }
 
-    qDebug() << "[supperware-data] yr pr rr (rad):" << yr << pr << rr << "have_pose:" << have;
+    // qDebug() << "[supperware-data] yr pr rr (rad):" << yr << pr << rr << "have_pose:" << have;
 
     constexpr double rad_to_deg = 180.0 / 3.1415926535897932384626433832795;
 
-    double yaw_deg = have ? static_cast<double>(yr) * rad_to_deg : 0.;
+    // Yaw and roll from the device use the opposite sign to OpenTrack; pitch matches.
+    double yaw_deg = have ? -static_cast<double>(yr) * rad_to_deg : 0.;
     double pitch_deg = have ? static_cast<double>(pr) * rad_to_deg : 0.;
-    double roll_deg = have ? static_cast<double>(rr) * rad_to_deg : 0.;
+    double roll_deg = have ? -static_cast<double>(rr) * rad_to_deg : 0.;
 
     yaw_deg = std::clamp(yaw_deg, -180., 180.);
     pitch_deg = std::clamp(pitch_deg, -180., 180.);

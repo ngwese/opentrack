@@ -1,9 +1,9 @@
 #pragma once
 
 #include "api/plugin-api.hpp"
-#include "ftnoir_tracker_supperware_settings.h"
+#include "tracker_supperware_settings.h"
 #include "third_party/supperware/Tracker.h"
-#include "ui_ftnoir_supperware_controls.h"
+#include "ui_supperware_controls.h"
 
 #include <QMutex>
 #include <memory>
